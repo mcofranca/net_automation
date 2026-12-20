@@ -82,20 +82,19 @@ Opções marcáveis: **Salvar configuração na NVRAM**, **Gerar backup local ap
 
 ## Evidências
 
-### Demonstração rápida (normalização ASCII e alerta de divergência)
-![Demonstração de validação ASCII e divergência](evidences/demo_validacao.gif)
+### Demonstração completa (alteração via RESTCONF, log em tempo real no SSH e validação)
+![Demonstração de alteração, log RESTCONF no SSH e validação](evidences/parte-1/vid_alteracao.gif)
 
 ### Estado inicial e backup manual (`cat9300`)
-![Estado inicial do switch](evidences/01_estado_inicial.png)
+![Estado inicial do switch](evidences/parte-1/01_estado_inicial.png)
 
 ### Validação com alerta de divergência (teste controlado)
-![Alerta de divergência antes da aplicação](evidences/02_validacao_divergencia.png)
+![Alerta de divergência antes da aplicação](evidences/parte-1/02_validacao_divergencia.png)
 
 ### Aplicação, NVRAM, backup e validação OK
-![Aplicação e validação OK](evidences/03_aplicacao_validacao_ok.png)
+![Aplicação e validação OK](evidences/parte-1/03_aplicacao_validacao_ok.png)
 
 ### Confirmação na CLI (`SWITCH_AUTOMATIZADO# show vlan brief`)
-![Saída de show vlan brief](evidences/04_cli_switch_vlan_brief.png)
+![Saída de show vlan brief](evidences/parte-1/04_cli_switch_vlan_brief.png)
 
 *Backup sanitizado versionado:* `backups/SWITCH_AUTOMATIZADO_20261220_155627_sanitized.json` (backups brutos mantidos apenas localmente).
-EOF
