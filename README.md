@@ -1,4 +1,3 @@
-cat << 'EOF' > README.md
 # Net Automation (`net_automation`)
 
 Aplicação Python com interface web local (**Flask**) para configurar e validar hostname e VLANs em switch **Cisco Catalyst 9300** (IOS XE) no **Cisco DevNet Sandbox** via **RESTCONF (YANG/JSON)** — com salvamento em NVRAM, backup local com *timestamp* e alertas de divergência.
