@@ -17,42 +17,64 @@ Este diretório reúne as evidências visuais da **Parte 2** do **Net Automation
 
 ### Visualização em Sequência
 
-* **Plano de dados (CLI):** 
+* **Plano de dados (CLI):**
 
-![Ping FGT e PA](01-ping_fgt_pa.png)
-* **Configuração na UI:** 
+  ![Ping FGT e PA](01-ping_fgt_pa.png)
 
-![Configurações VPN](02-ui_configs.png)
-* **Status das SAs:** 
+* **Configuração na UI:**
 
-![Status VPN](03-ui_consulta_status_vpn.png)
-* **Backups gerados:** 
+  ![Configurações VPN](02-ui_configs.png)
 
-![Backups VPN](04-ui_consulta_bkp.png)
-* **Dry-run na UI:** 
+* **Status das SAs:**
 
-![Dry-run UI OK](05-ui_dry_run_ok.png)
-* **Dry-run na CLI:** 
+  ![Status VPN](03-ui_consulta_status_vpn.png)
 
-![Dry-run CLI OK](06-cli_dry_run_ok.png)
+* **Backups gerados:**
+
+  ![Backups VPN](04-ui_consulta_bkp.png)
+
+* **Dry-run na UI:**
+
+  ![Dry-run UI OK](05-ui_dry_run_ok.png)
+
+* **Dry-run na CLI:**
+
+  ![Dry-run CLI OK](06-cli_dry_run_ok.png)
+
+---
+
+## Demonstração em Vídeo (YouTube e GitHub Release)
+
+O vídeo de **3m16s** (`vid_vpn_selfhealing.mp4`) demonstra a indução manual de *drift* (remoção de *policies* e rotas nos dois *firewalls*), a detecção das divergências, a autocura via orquestrador (`apply` + `commit`) e a revalidação idempotente. Para manter o `git clone` leve, o binário `.mp4` fica fora do repositório:
+
+[![Demonstração de Autocura — VPN IPsec (3m16s)](05-ui_dry_run_ok.png)](https://www.youtube.com/watch?v=forPSiGP6TY)
+
+* **Assistir no YouTube:** <https://www.youtube.com/watch?v=forPSiGP6TY>
+* **Download do asset (GitHub Release `evidences-parte-2`):** [vid_vpn_selfhealing.mp4](https://github.com/mcofranca/net_automation/releases/download/evidences-parte-2/vid_vpn_selfhealing.mp4)
+
+### Timestamps
+
+* `00:00` — Estado inicial da UI, backups (`XML`/`CONF`) e conectividade
+* `00:32` — *Dry-run* inicial (`IDEMPOTENTE`)
+* `00:46` — Indução de *drift* (remoção de *policies* e rotas)
+* `01:41` — SAs `IKE DOWN` / `IPSEC DOWN` e *ping* interrompido
+* `01:54` — *Dry-run* detectando as divergências
+* `02:23` — Retorno do tráfego ICMP após *apply/commit*
+* `02:33` — Revalidação pós-correção (`IDEMPOTENTE`)
+* `02:55` — Validação final nos *firewalls* (túnel, *policies* e rotas)
 
 ---
 
 ## Checklist de Sanitização
 
-* \[ \] Sem credenciais, *tokens*, *hashes* `psksecret ENC` ou senhas visíveis nas bordas das capturas.
-* \[ \] Arquivos locais de vídeo removidos da árvore de trabalho (mantidos fora do `git clone` via `.gitignore`).
+* \[x\] Sem credenciais, *tokens*, *hashes* `psksecret ENC` ou senhas visíveis nas bordas das capturas.
+* \[x\] Arquivos locais de vídeo mantidos fora do `git clone` via `.gitignore`.
 
 ---
 
-## Demonstração em Vídeo (GitHub Release)
+## Referências Relacionadas
 
-O vídeo de **2m06s** (`vid_autocure_short.mp4`) demonstrando a indução de *drift* (remoção de *policies* e rotas), a reparação/autocura pela aplicação e a revalidação idempotente é hospedado como *asset* de Release para manter o `git clone` leve:
-
-* **Link do Release / Asset:**
-* Download:`https://github.com/mcofranca/net_automation/releases/download/evidences-parte-2/vid_vpn_selfhealing.mp4`
-* Youtube: `[https://youtu.be/Tw_hbaO3Ex0](https://youtu.be/forPSiGP6TY)`
-* **Roteiro rápido:**
-  1. Exclusão de *policies* e rotas para provocar divergência.
-  2. Execução de *apply* / *commit* no orquestrador.
-  3. Revalidação em `dry-run` confirmando estado `IDEMPOTENTE`.
+* [README Principal](../../README.md)
+* [Arquitetura do Laboratório](../../docs/arquitetura_laboratorio.md)
+* [Arquitetura de Software — Parte 2 (VPN IPsec)](../../docs/arquitetura-de-software-parte-2.md)
+* [Evidências — Parte 1 (Cisco RESTCONF)](../parte-1/evidence_guide_part1.md)

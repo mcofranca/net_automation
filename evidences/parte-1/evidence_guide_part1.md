@@ -15,29 +15,42 @@ Este diretório reúne as evidências visuais da **Parte 1** do **Net Automation
 
 ### Visualização em Sequência
 
-* **Estado inicial:** 
+* **Estado inicial:**
 
-![Estado inicial](01_estado_inicial.png)
-* **Validação de divergência:** 
+  ![Estado inicial](01_estado_inicial.png)
 
-![Validação de divergência](02_validacao_divergencia.png)
-* **Aplicação e validação OK:** 
+* **Validação de divergência:**
 
-![Aplicação e validação OK](03_aplicacao_validacao_ok.png)
-* **Conferência CLI:** 
+  ![Validação de divergência](02_validacao_divergencia.png)
 
-![Conferência CLI](04_cli_switch_vlan_brief.png)
+* **Aplicação e validação OK:**
+
+  ![Aplicação e validação OK](03_aplicacao_validacao_ok.png)
+
+* **Conferência CLI:**
+
+  ![Conferência CLI](04_cli_switch_vlan_brief.png)
 
 ---
 
 ## Demonstração em GIF
 
 * **Arquivo:** `vid_alteracao.gif`
-* **Preview:** ![Demonstração de alteração](vid_alteracao.gif)
+
+  ![Demonstração de alteração](vid_alteracao.gif)
 
 ---
 
 ## Checklist de Sanitização
 
-* \[ \] Sem credenciais, *tokens*, *hashes* ou senhas visíveis nas bordas das capturas.
-* \[ \] Arquivos referenciados conferem com os nomes em `evidences/parte-1/`.
+* \[x\] Sem credenciais, *tokens*, *hashes* ou senhas visíveis nas bordas das capturas.
+* \[x\] Arquivos referenciados conferem com os nomes reais em `evidences/parte-1/`.
+
+---
+
+## Referências Relacionadas
+
+* [README Principal](../../README.md)
+* [Arquitetura do Laboratório](../../docs/arquitetura_laboratorio.md)
+* [Arquitetura de Software — Parte 1 (Cisco RESTCONF)](../../docs/arquitetura-de-software-parte-1.md)
+* [Evidências — Parte 2 (VPN IPsec)](../parte-2/evidence_guide_part2.md)
