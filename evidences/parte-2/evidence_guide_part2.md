@@ -17,12 +17,24 @@ Este diretório reúne as evidências visuais da **Parte 2** do **Net Automation
 
 ### Visualização em Sequência
 
-* **Plano de dados (CLI):** ![Ping FGT e PA](01-ping_fgt_pa.png)
-* **Configuração na UI:** ![Configurações VPN](02-ui_configs.png)
-* **Status das SAs:** ![Status VPN](03-ui_consulta_status_vpn.png)
-* **Backups gerados:** ![Backups VPN](04-ui_consulta_bkp.png)
-* **Dry-run na UI:** ![Dry-run UI OK](05-ui_dry_run_ok.png)
-* **Dry-run na CLI:** ![Dry-run CLI OK](06-cli_dry_run_ok.png)
+* **Plano de dados (CLI):** 
+
+![Ping FGT e PA](01-ping_fgt_pa.png)
+* **Configuração na UI:** 
+
+![Configurações VPN](02-ui_configs.png)
+* **Status das SAs:** 
+
+![Status VPN](03-ui_consulta_status_vpn.png)
+* **Backups gerados:** 
+
+![Backups VPN](04-ui_consulta_bkp.png)
+* **Dry-run na UI:** 
+
+![Dry-run UI OK](05-ui_dry_run_ok.png)
+* **Dry-run na CLI:** 
+
+![Dry-run CLI OK](06-cli_dry_run_ok.png)
 
 ---
 
