@@ -158,7 +158,26 @@
     ul.clean-list { margin: 8px 0 0; padding-left: 20px; font-size: 0.9rem; }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
     @media (max-width: 760px) { .grid-2 { grid-template-columns: 1fr; } }
+        .nav-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .nav-tabs a {
+      text-decoration: none;
+      color: var(--text);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+    .nav-tabs a:hover { background: #eef3f8; }
+    .nav-tabs a.active {
+      background: #142230;
+      border-color: #142230;
+      color: #fff;
+    }
+
   </style>
+
 </head>
 <body>
   <div class="container">
@@ -169,6 +188,10 @@
       </div>
       <div class="target-badge">HTTPS {{ target_label }}</div>
     </div>
+    <nav class="nav-tabs">
+      <a href="/" class="active">Parte 1 — Switch Cisco (RESTCONF)</a>
+      <a href="/vpn">Parte 2 — VPN IPsec (FGT ↔ PA)</a>
+    </nav>  
 
     {% if error_message %}
       <div class="alert alert-err"><strong>Erro:</strong> {{ error_message }}</div>

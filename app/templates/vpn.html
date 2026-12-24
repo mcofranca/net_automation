@@ -1,0 +1,486 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Net Automation — VPN IPsec (FortiGate ↔ Palo Alto)</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --border: #d9e1ea;
+      --text: #1c2733;
+      --muted: #5a6a7b;
+      --primary: #0f5ea8;
+      --primary-hover: #0c4b86;
+      --ok-bg: #e7f6ec;
+      --ok-fg: #136c34;
+      --warn-bg: #fff6e0;
+      --warn-fg: #8c5a00;
+      --err-bg: #fdecec;
+      --err-fg: #9f1f1f;
+      --mono: "JetBrains Mono", "Fira Code", Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 16px 48px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.45;
+    }
+    .container { max-width: 1020px; margin: 0 auto; display: grid; gap: 18px; }
+    .header {
+      background: #142230;
+      color: #fff;
+      border-radius: 10px;
+      padding: 20px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .header h1 { margin: 0; font-size: 1.35rem; font-weight: 600; }
+    .header p { margin: 4px 0 0; color: #b7c8d9; font-size: 0.9rem; }
+    .badges { display: flex; gap: 8px; flex-wrap: wrap; }
+    .target-badge {
+      background: rgba(255,255,255,0.1);
+      border: 1px solid rgba(255,255,255,0.22);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-size: 0.82rem;
+    }
+    .nav-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .nav-tabs a {
+      text-decoration: none;
+      color: var(--text);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+    .nav-tabs a:hover { background: #eef3f8; }
+    .nav-tabs a.active {
+      background: #142230;
+      border-color: #142230;
+      color: #fff;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px 24px;
+    }
+    .card h2 {
+      margin: 0 0 14px;
+      font-size: 1.05rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+    .card h3 { margin: 16px 0 8px; font-size: 0.94rem; color: var(--muted); }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px 16px;
+    }
+    .form-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px 16px;
+      margin-top: 12px;
+    }
+    @media (max-width: 760px) {
+      .form-grid, .form-grid-3, .grid-2 { grid-template-columns: 1fr; }
+    }
+    label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 5px; }
+    input[type="text"], input[type="number"], input[type="password"], select {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.9rem;
+      font-family: var(--mono);
+      background: #fff;
+    }
+    input:focus, select:focus {
+      outline: 2px solid #99c4ec;
+      border-color: var(--primary);
+    }
+    .options { display: flex; flex-wrap: wrap; gap: 18px; margin: 14px 0 18px; }
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-weight: 400;
+      font-size: 0.88rem;
+      margin: 0;
+      cursor: pointer;
+    }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    button {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      padding: 9px 14px;
+      border-radius: 6px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { background: #eef3f8; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    button.primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+    button.primary:hover:not(:disabled) { background: var(--primary-hover); }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.86rem;
+      vertical-align: top;
+    }
+    th { color: var(--muted); font-weight: 600; background: #f8fafc; }
+    td.mono, code.mono { font-family: var(--mono); word-break: break-word; }
+    .alert {
+      border-radius: 8px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      font-size: 0.9rem;
+      border: 1px solid transparent;
+    }
+    .alert-ok { background: var(--ok-bg); color: var(--ok-fg); border-color: #b7e2c6; }
+    .alert-warn { background: var(--warn-bg); color: var(--warn-fg); border-color: #f3d796; }
+    .alert-err { background: var(--err-bg); color: var(--err-fg); border-color: #f0bcbc; }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+    .pill-ok { background: var(--ok-bg); color: var(--ok-fg); }
+    .pill-err { background: var(--err-bg); color: var(--err-fg); }
+    .pill-warn { background: var(--warn-bg); color: var(--warn-fg); }
+    .backup-list { list-style: none; padding: 0; margin: 0; }
+    .backup-list li {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.86rem;
+      font-family: var(--mono);
+      gap: 10px;
+    }
+    .backup-list a { color: var(--primary); text-decoration: none; word-break: break-all; }
+    .backup-list a:hover { text-decoration: underline; }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+    ul.clean-list { margin: 6px 0 0; padding-left: 20px; font-size: 0.88rem; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .sa-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+      background: #f9fbfd;
+    }
+    .sa-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 6px;
+    }
+    .sa-detail { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); word-break: break-word; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <h1>Net Automation — VPN IPsec Multi-Vendor</h1>
+        <p>Orquestração simétrica IKEv2/PSK entre FortiGate-VM (REST API) e Palo Alto VM (XML API)</p>
+      </div>
+      <div class="badges">
+        <div class="target-badge">FGT {{ fgt_label }}</div>
+        <div class="target-badge">PA {{ pa_label }}</div>
+      </div>
+    </div>
+
+    <nav class="nav-tabs">
+      <a href="/">Parte 1 — Switch Cisco (RESTCONF)</a>
+      <a href="/vpn" class="active">Parte 2 — VPN IPsec (FGT ↔ PA)</a>
+    </nav>
+
+    {% if error_message and not (report and report.error == error_message) %}
+      <div class="alert alert-err"><strong>Erro:</strong> {{ error_message }}</div>
+    {% endif %}
+
+    {% for warn in status_warnings %}
+      <div class="alert alert-warn"><strong>Aviso de consulta:</strong> {{ warn }}</div>
+    {% endfor %}
+
+    <div class="card">
+      <h2>Parâmetros do Túnel e Execução</h2>
+      <form method="post" action="/vpn">
+        <div class="form-grid">
+          <div>
+            <label for="name">Nome do Túnel</label>
+            <input id="name" name="name" type="text" value="{{ form.name }}" required>
+          </div>
+          <div>
+            <label for="psk">PSK (opcional — em branco mantém a do .env)</label>
+            <input id="psk" name="psk" type="password" placeholder="Manter VPN_PSK atual do .env" autocomplete="new-password">
+          </div>
+          <div>
+            <label for="fgt_wan_ip">WAN IP — FortiGate</label>
+            <input id="fgt_wan_ip" name="fgt_wan_ip" type="text" value="{{ form.fgt_wan_ip }}" required>
+          </div>
+          <div>
+            <label for="pa_wan_ip">WAN IP — Palo Alto</label>
+            <input id="pa_wan_ip" name="pa_wan_ip" type="text" value="{{ form.pa_wan_ip }}" required>
+          </div>
+          <div>
+            <label for="fgt_local_id">Local ID IKE — FortiGate</label>
+            <input id="fgt_local_id" name="fgt_local_id" type="text" value="{{ form.fgt_local_id }}" required>
+          </div>
+          <div>
+            <label for="pa_local_id">Local ID IKE — Palo Alto</label>
+            <input id="pa_local_id" name="pa_local_id" type="text" value="{{ form.pa_local_id }}" required>
+          </div>
+          <div>
+            <label for="fgt_protected_subnet">Sub-rede Protegida — FortiGate (CIDR)</label>
+            <input id="fgt_protected_subnet" name="fgt_protected_subnet" type="text" value="{{ form.fgt_protected_subnet }}" placeholder="Ex.: 198.18.1.1/32" required>
+          </div>
+          <div>
+            <label for="pa_protected_subnet">Sub-rede Protegida — Palo Alto (CIDR)</label>
+            <input id="pa_protected_subnet" name="pa_protected_subnet" type="text" value="{{ form.pa_protected_subnet }}" placeholder="Ex.: 198.18.2.1/32" required>
+          </div>
+        </div>
+
+        <div class="form-grid-3">
+          <div>
+            <label for="ike_version">Versão IKE</label>
+            <input id="ike_version" name="ike_version" type="number" min="2" max="2" value="{{ form.ike_version }}" required>
+          </div>
+          <div>
+            <label for="encryption">Criptografia</label>
+            <select id="encryption" name="encryption">
+              {% set enc_options = ["aes256", "aes128", "3des", "des"] %}
+              {% for opt in enc_options %}
+                <option value="{{ opt }}" {% if form.encryption == opt %}selected{% endif %}>{{ opt }}</option>
+              {% endfor %}
+              {% if form.encryption and form.encryption not in enc_options %}
+                <option value="{{ form.encryption }}" selected>{{ form.encryption }}</option>
+              {% endif %}
+            </select>
+          </div>
+          <div>
+            <label for="integrity">Integridade (Hash)</label>
+            <select id="integrity" name="integrity">
+              {% set hash_options = ["sha256", "sha384", "sha512", "sha1"] %}
+              {% for opt in hash_options %}
+                <option value="{{ opt }}" {% if form.integrity == opt %}selected{% endif %}>{{ opt }}</option>
+              {% endfor %}
+              {% if form.integrity and form.integrity not in hash_options %}
+                <option value="{{ form.integrity }}" selected>{{ form.integrity }}</option>
+              {% endif %}
+            </select>
+          </div>
+          <div>
+            <label for="dh_group">Grupo DH</label>
+            <select id="dh_group" name="dh_group">
+              {% set dh_options = ["14", "15", "16", "19", "20", "21", "5", "2"] %}
+              {% for opt in dh_options %}
+                <option value="{{ opt }}" {% if form.dh_group == opt %}selected{% endif %}>DH {{ opt }}</option>
+              {% endfor %}
+              {% if form.dh_group and form.dh_group not in dh_options %}
+                <option value="{{ form.dh_group }}" selected>DH {{ form.dh_group }}</option>
+              {% endif %}
+            </select>
+          </div>
+          <div>
+            <label for="phase1_lifetime">Lifetime Fase 1 (s)</label>
+            <input id="phase1_lifetime" name="phase1_lifetime" type="number" min="300" value="{{ form.phase1_lifetime }}" required>
+          </div>
+          <div>
+            <label for="phase2_lifetime">Lifetime Fase 2 (s)</label>
+            <input id="phase2_lifetime" name="phase2_lifetime" type="number" min="300" value="{{ form.phase2_lifetime }}" required>
+          </div>
+        </div>
+
+        <div class="options">
+          <label class="checkbox-label">
+            <input type="checkbox" name="pfs_enabled" {% if form.pfs_enabled %}checked{% endif %}>
+            PFS habilitado na Fase 2
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" name="create_backup" {% if form.create_backup %}checked{% endif %}>
+            Gerar backup pré-alteração (XML/CONF)
+          </label>
+        </div>
+
+        <div class="actions">
+          <button type="submit" name="action" value="apply" class="primary" {% if not vpn_ready %}disabled{% endif %}>
+            Aplicar, Comitar e Validar
+          </button>
+          <button type="submit" name="action" value="dry_run" {% if not vpn_ready %}disabled{% endif %}>
+            Simular / Checar Drift (Dry-Run)
+          </button>
+          <button type="submit" name="action" value="status" {% if not vpn_ready %}disabled{% endif %}>
+            Consultar Status das SAs
+          </button>
+        </div>
+      </form>
+    </div>
+
+    {% if report %}
+      <div class="card">
+        <h2>
+          Resultado da Orquestração — <code class="mono">{{ report.tunnel_name }}</code>
+          {% if report.dry_run %}
+            <span class="pill pill-warn">Dry-Run</span>
+          {% else %}
+            <span class="pill pill-ok">Execução Real</span>
+          {% endif %}
+        </h2>
+
+        {% if report.error %}
+          <div class="alert alert-err">
+            <strong>{% if report.partial_failure %}Falha Parcial:{% else %}Erro:{% endif %}</strong>
+            {{ report.error }}
+          </div>
+        {% elif report.dry_run %}
+          {% if report.drift_before %}
+            <div class="alert alert-warn">
+              <strong>Drift detectado (simulação):</strong> {{ report.drift_before|length }} divergência(s) encontrada(s). Nenhuma alteração foi escrita nos firewalls.
+            </div>
+          {% else %}
+            <div class="alert alert-ok">
+              <strong>IDEMPOTENTE:</strong> Nenhuma divergência detectada entre o estado desejado e os firewalls.
+            </div>
+          {% endif %}
+        {% else %}
+          {% if report.drift_before %}
+            <div class="alert alert-ok">
+              <strong>Aplicação concluída:</strong> {{ report.drift_before|length }} divergência(s) corrigida(s).
+              {% if report.commit_result %} — {{ report.commit_result }}{% endif %}
+            </div>
+          {% else %}
+            <div class="alert alert-ok">
+              <strong>Sem alterações necessárias:</strong> Ambiente já estava conforme; backup e commit redundantes foram pulados.
+            </div>
+          {% endif %}
+        {% endif %}
+
+        {% for warn in report.warnings %}
+          <div class="alert alert-warn"><strong>Aviso:</strong> {{ warn }}</div>
+        {% endfor %}
+
+        <h3>Drift Detectado Antes da Execução</h3>
+        {% if report.drift_before %}
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 120px;">Fabricante</th>
+                <th>Campo</th>
+                <th>Esperado</th>
+                <th>Atual</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in report.drift_before %}
+              <tr>
+                <td class="mono">{{ item.vendor }}</td>
+                <td class="mono">{{ item.field_name }}</td>
+                <td class="mono">{{ item.expected }}</td>
+                <td class="mono">{{ item.actual }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        {% else %}
+          <p class="muted" style="margin: 4px 0 0;">Nenhum drift detectado.</p>
+        {% endif %}
+
+        {% if report.actions %}
+          <h3>Ações Executadas</h3>
+          {% for vendor, action_list in report.actions.items() %}
+            <p style="margin: 10px 0 4px; font-size: 0.88rem;"><strong>{{ vendor|upper }}</strong></p>
+            <ul class="clean-list">
+              {% for act in action_list %}
+                <li>{{ act }}</li>
+              {% endfor %}
+            </ul>
+          {% endfor %}
+        {% endif %}
+
+        {% if backup_links %}
+          <h3>Backups Gerados Nesta Execução</h3>
+          <ul class="clean-list">
+            {% for vendor, fname in backup_links.items() %}
+              <li>
+                <strong>{{ vendor|upper }}:</strong>
+                <a href="/backups/{{ fname }}" style="font-family: var(--mono); color: var(--primary);">{{ fname }}</a>
+              </li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+      </div>
+    {% endif %}
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>Status Operacional das SAs</h2>
+        {% if statuses %}
+          {% for vendor, st in statuses.items() %}
+            <div class="sa-card">
+              <div class="sa-header">
+                <strong>{{ vendor|upper }} — <code class="mono">{{ st.tunnel_name }}</code></strong>
+                <div>
+                  <span class="pill {{ 'pill-ok' if st.ike_sa_up else 'pill-err' }}">
+                    IKE {{ 'UP' if st.ike_sa_up else 'DOWN' }}
+                  </span>
+                  <span class="pill {{ 'pill-ok' if st.ipsec_sa_up else 'pill-err' }}">
+                    IPsec {{ 'UP' if st.ipsec_sa_up else 'DOWN' }}
+                  </span>
+                </div>
+              </div>
+              <div class="sa-detail">{{ st.raw_detail }}</div>
+            </div>
+          {% endfor %}
+        {% else %}
+          <p class="muted">Clique em <strong>Consultar Status das SAs</strong> ou execute <strong>Aplicar, Comitar e Validar</strong> para ler IKE/IPsec nos dois firewalls.</p>
+        {% endif %}
+      </div>
+
+      <div class="card">
+        <h2>Backups VPN (<code>backups/</code> — XML/CONF)</h2>
+        {% if backups %}
+          <ul class="backup-list">
+            {% for b in backups %}
+              <li>
+                <a href="/backups/{{ b.name }}">{{ b.name }}</a>
+                <span class="muted">{{ b.size }}</span>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="muted">Nenhum backup XML/CONF gerado ainda.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</body>
+</html>

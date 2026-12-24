@@ -2,12 +2,21 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Any
 
 from flask import Flask, abort, render_template, request, send_from_directory
 
 from app.config import SwitchSettings, load_settings
 from app.drivers.base import VlanConfig
+from app.drivers.fortios import FortiOsVpnDriver
+from app.drivers.panos import PanOsVpnDriver
 from app.drivers.restconf import RestconfDriver, RestconfError
+from app.drivers.vpn_base import (
+    DriverError,
+    TunnelSpec,
+    TunnelStatus,
+    VpnCryptoProfile,
+)
 from app.service import (
     DEFAULT_HOSTNAME,
     DEFAULT_VLANS,
@@ -16,15 +25,35 @@ from app.service import (
     InputValidationError,
     validate_inputs,
 )
+from app.vpn_config import VpnEnvironment, load_vpn_settings
+from app.vpn_service import OrchestrationReport, VpnOrchestrator
 
 app = Flask(__name__)
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_BACKUP_DIR = PROJECT_ROOT / "backups"
+ALLOWED_BACKUP_SUFFIXES = {".json", ".xml", ".conf"}
 
-def _list_backups(backup_dir: Path) -> list[dict[str, str]]:
+
+def _get_backup_dir(settings: SwitchSettings | None) -> Path:
+    if settings is not None:
+        return settings.backup_dir.resolve()
+    return DEFAULT_BACKUP_DIR.resolve()
+
+
+def _list_backups(
+    backup_dir: Path,
+    suffixes: set[str] | None = None,
+) -> list[dict[str, str]]:
+    allowed = suffixes or {".json"}
     if not backup_dir.exists():
         return []
     files = sorted(
-        (p for p in backup_dir.iterdir() if p.is_file() and p.suffix == ".json"),
+        (
+            p
+            for p in backup_dir.iterdir()
+            if p.is_file() and p.suffix.lower() in allowed
+        ),
         key=lambda p: p.stat().st_mtime,
         reverse=True,
     )
@@ -64,6 +93,133 @@ def _get_settings_safe() -> tuple[SwitchSettings | None, str | None]:
         return load_settings(), None
     except ValueError as exc:
         return None, str(exc)
+
+
+def _get_vpn_settings_safe() -> tuple[VpnEnvironment | None, str | None]:
+    try:
+        return load_vpn_settings(), None
+    except ValueError as exc:
+        return None, str(exc)
+
+
+def _default_vpn_form(vpn_env: VpnEnvironment | None) -> dict[str, Any]:
+    if vpn_env is None:
+        return {
+            "name": "",
+            "fgt_wan_ip": "",
+            "pa_wan_ip": "",
+            "fgt_local_id": "",
+            "pa_local_id": "",
+            "fgt_protected_subnet": "",
+            "pa_protected_subnet": "",
+            "ike_version": "2",
+            "encryption": "aes256",
+            "integrity": "sha256",
+            "dh_group": "14",
+            "pfs_enabled": True,
+            "phase1_lifetime": "28800",
+            "phase2_lifetime": "3600",
+            "create_backup": True,
+        }
+    t = vpn_env.tunnel
+    c = t.crypto
+    return {
+        "name": t.name,
+        "fgt_wan_ip": t.fgt_wan_ip,
+        "pa_wan_ip": t.pa_wan_ip,
+        "fgt_local_id": t.fgt_local_id,
+        "pa_local_id": t.pa_local_id,
+        "fgt_protected_subnet": t.fgt_protected_subnet,
+        "pa_protected_subnet": t.pa_protected_subnet,
+        "ike_version": str(c.ike_version),
+        "encryption": c.encryption.lower(),
+        "integrity": c.integrity.lower(),
+        "dh_group": str(c.dh_group),
+        "pfs_enabled": c.pfs_enabled,
+        "phase1_lifetime": str(c.phase1_lifetime),
+        "phase2_lifetime": str(c.phase2_lifetime),
+        "create_backup": True,
+    }
+
+
+def _parse_vpn_form() -> tuple[dict[str, Any], str]:
+    raw_psk = request.form.get("psk", "").strip()
+    form_values: dict[str, Any] = {
+        "name": request.form.get("name", "").strip(),
+        "fgt_wan_ip": request.form.get("fgt_wan_ip", "").strip(),
+        "pa_wan_ip": request.form.get("pa_wan_ip", "").strip(),
+        "fgt_local_id": request.form.get("fgt_local_id", "").strip(),
+        "pa_local_id": request.form.get("pa_local_id", "").strip(),
+        "fgt_protected_subnet": request.form.get("fgt_protected_subnet", "").strip(),
+        "pa_protected_subnet": request.form.get("pa_protected_subnet", "").strip(),
+        "ike_version": request.form.get("ike_version", "2").strip(),
+        "encryption": request.form.get("encryption", "aes256").strip().lower(),
+        "integrity": request.form.get("integrity", "sha256").strip().lower(),
+        "dh_group": request.form.get("dh_group", "14").strip(),
+        "pfs_enabled": request.form.get("pfs_enabled") == "on",
+        "phase1_lifetime": request.form.get("phase1_lifetime", "28800").strip(),
+        "phase2_lifetime": request.form.get("phase2_lifetime", "3600").strip(),
+        "create_backup": request.form.get("create_backup") == "on",
+    }
+    return form_values, raw_psk
+
+
+def _parse_form_int(raw: str, label: str) -> int:
+    try:
+        return int(raw)
+    except ValueError as exc:
+        raise ValueError(f"Valor inteiro inválido para {label}: {raw!r}") from exc
+
+
+def _build_tunnel_spec(
+    form_values: dict[str, Any],
+    raw_psk: str,
+    fallback_psk: str,
+) -> TunnelSpec:
+    crypto = VpnCryptoProfile(
+        ike_version=_parse_form_int(form_values["ike_version"], "IKE Version"),
+        encryption=form_values["encryption"],
+        integrity=form_values["integrity"],
+        dh_group=_parse_form_int(form_values["dh_group"], "DH Group"),
+        pfs_enabled=bool(form_values["pfs_enabled"]),
+        phase1_lifetime=_parse_form_int(
+            form_values["phase1_lifetime"], "Lifetime Fase 1"
+        ),
+        phase2_lifetime=_parse_form_int(
+            form_values["phase2_lifetime"], "Lifetime Fase 2"
+        ),
+    )
+    return TunnelSpec(
+        name=form_values["name"],
+        psk=raw_psk or fallback_psk,
+        fgt_wan_ip=form_values["fgt_wan_ip"],
+        pa_wan_ip=form_values["pa_wan_ip"],
+        fgt_local_id=form_values["fgt_local_id"],
+        pa_local_id=form_values["pa_local_id"],
+        fgt_protected_subnet=form_values["fgt_protected_subnet"],
+        pa_protected_subnet=form_values["pa_protected_subnet"],
+        crypto=crypto,
+    )
+
+
+def _build_vpn_drivers(
+    vpn_env: VpnEnvironment,
+) -> tuple[FortiOsVpnDriver, PanOsVpnDriver]:
+    fgt = FortiOsVpnDriver(
+        host=vpn_env.fortigate.host,
+        api_token=vpn_env.fortigate.api_token,
+        verify_ssl=vpn_env.fortigate.verify_ssl,
+        timeout=vpn_env.fortigate.timeout,
+    )
+    pa = PanOsVpnDriver(
+        host=vpn_env.paloalto.host,
+        username=vpn_env.paloalto.username,
+        password=vpn_env.paloalto.password,
+        port=vpn_env.paloalto.port,
+        verify_ssl=vpn_env.paloalto.verify_ssl,
+        timeout=vpn_env.paloalto.timeout,
+    )
+    return fgt, pa
 
 
 @app.route("/", methods=["GET", "POST"])
@@ -134,7 +290,7 @@ def index() -> str:
     if not form_vlans:
         form_vlans = [{"vlan_id": "", "name": ""}]
 
-    backups = _list_backups(settings.backup_dir) if settings is not None else []
+    backups = _list_backups(_get_backup_dir(settings), {".json"}) if settings is not None else []
     target_label = f"{settings.host}:{settings.port}" if settings is not None else "não configurado"
 
     return render_template(
@@ -152,15 +308,98 @@ def index() -> str:
     )
 
 
+@app.route("/vpn", methods=["GET", "POST"])
+def vpn_dashboard() -> str:
+    switch_settings, _ = _get_settings_safe()
+    vpn_env, config_error = _get_vpn_settings_safe()
+    backup_dir = _get_backup_dir(switch_settings)
+
+    form_values = _default_vpn_form(vpn_env)
+    report: OrchestrationReport | None = None
+    backup_links: dict[str, str] = {}
+    statuses: dict[str, TunnelStatus] = {}
+    status_warnings: list[str] = []
+    error_message: str | None = config_error
+
+    if request.method == "POST" and vpn_env is not None:
+        action = request.form.get("action", "dry_run")
+        form_values, raw_psk = _parse_vpn_form()
+
+        try:
+            spec = _build_tunnel_spec(form_values, raw_psk, vpn_env.tunnel.psk)
+            fgt_driver, pa_driver = _build_vpn_drivers(vpn_env)
+
+            if action == "status":
+                for driver in (pa_driver, fgt_driver):
+                    try:
+                        statuses[driver.vendor_name] = driver.get_tunnel_status(spec)
+                    except DriverError as exc:
+                        status_warnings.append(
+                            f"Falha ao consultar estado operacional em {driver.vendor_name}: {exc}"
+                        )
+            elif action in {"dry_run", "apply"}:
+                orchestrator = VpnOrchestrator(
+                    fgt_driver,
+                    pa_driver,
+                    backup_dir=backup_dir,
+                )
+                report = orchestrator.run(
+                    spec,
+                    dry_run=(action == "dry_run"),
+                    skip_backup=not bool(form_values["create_backup"]),
+                )
+                backup_links = {
+                    vendor: Path(path_str).name
+                    for vendor, path_str in report.backups.items()
+                }
+                statuses = dict(report.statuses)
+                if report.error:
+                    error_message = report.error
+            else:
+                error_message = f"Ação desconhecida: {action}"
+
+        except (ValueError, DriverError) as exc:
+            error_message = str(exc)
+
+    backups = _list_backups(backup_dir, {".xml", ".conf"})
+    fgt_label = (
+        f"{vpn_env.fortigate.host}:{vpn_env.fortigate.port}"
+        if vpn_env is not None
+        else "não configurado"
+    )
+    pa_label = (
+        f"{vpn_env.paloalto.host}:{vpn_env.paloalto.port}"
+        if vpn_env is not None
+        else "não configurado"
+    )
+
+    return render_template(
+        "vpn.html",
+        fgt_label=fgt_label,
+        pa_label=pa_label,
+        form=form_values,
+        report=report,
+        backup_links=backup_links,
+        statuses=statuses,
+        status_warnings=status_warnings,
+        error_message=error_message,
+        backups=backups,
+        vpn_ready=(vpn_env is not None),
+    )
+
+
 @app.route("/backups/<path:filename>")
 def download_backup(filename: str):
     settings, _ = _get_settings_safe()
-    if settings is None:
+    backup_dir = _get_backup_dir(settings)
+    target = (backup_dir / filename).resolve()
+    if (
+        target.parent != backup_dir
+        or not target.is_file()
+        or target.suffix.lower() not in ALLOWED_BACKUP_SUFFIXES
+    ):
         abort(404)
-    target = (settings.backup_dir / filename).resolve()
-    if target.parent != settings.backup_dir.resolve() or not target.is_file():
-        abort(404)
-    return send_from_directory(settings.backup_dir, target.name, as_attachment=True)
+    return send_from_directory(backup_dir, target.name, as_attachment=True)
 
 
 if __name__ == "__main__":

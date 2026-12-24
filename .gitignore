@@ -6,10 +6,11 @@ __pycache__/
 backups/*.json
 !backups/*_sanitized.json
 
-
-# Parte 2 — Backups XML, chaves, licenças e imagens de VM
+# Parte 2 — Backups XML/CONF, chaves, licenças e imagens de VM
 backups/*.xml
 !backups/*_sanitized.xml
+backups/*.conf
+!backups/*_sanitized.conf
 *.lic
 *.key
 *.pem
@@ -17,3 +18,7 @@ backups/*.xml
 *.ova
 *.vmdk
 .pytest_cache/
+
+# Arquivos de sistema operacional
+.DS_Store
+Thumbs.db
