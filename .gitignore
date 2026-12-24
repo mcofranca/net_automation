@@ -1,6 +1,24 @@
+# Variáveis de ambiente, arquivos compilados e backups JSON
 .venv/
 .env
 __pycache__/
 *.pyc
 backups/*.json
 !backups/*_sanitized.json
+
+# Parte 2 — Backups XML/CONF, chaves, licenças e imagens de VM
+backups/*.xml
+!backups/*_sanitized.xml
+backups/*.conf
+!backups/*_sanitized.conf
+*.lic
+*.key
+*.pem
+*.qcow2
+*.ova
+*.vmdk
+.pytest_cache/
+
+# Arquivos de sistema operacional
+.DS_Store
+Thumbs.db
