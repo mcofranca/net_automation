@@ -1,4 +1,4 @@
-# Parte 1 — Variáveis de ambiente, arquivos compilados e backups JSON
+# Variáveis de ambiente, arquivos compilados e backups JSON
 .venv/
 .env
 __pycache__/
