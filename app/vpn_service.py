@@ -96,7 +96,7 @@ def validate_spec(spec: TunnelSpec) -> list[str]:
         )
     if crypto.encryption.lower() in {"des", "3des"}:
         warnings.append(
-            f"Cifra legada '{crypto.encryption}' detetada: "
+            f"Cifra legada '{crypto.encryption}' detectada: "
             "restringir exclusivamente a rede interna isolada."
         )
 
