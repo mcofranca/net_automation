@@ -51,7 +51,7 @@ O vídeo de **2m06s** (`vid_autocure_short.mp4`) demonstrando a indução de *dr
 
 * **Link do Release / Asset:**
 * Download:`https://github.com/mcofranca/net_automation/releases/download/evidences-parte-2/vid_autocure_short.mp4`
-* Youtube: `https://youtu.be/Tw_hbaO3Ex0`
+* Youtube: `[https://youtu.be/Tw_hbaO3Ex0](https://youtu.be/forPSiGP6TY)`
 * **Roteiro rápido:**
   1. Exclusão de *policies* e rotas para provocar divergência.
   2. Execução de *apply* / *commit* no orquestrador.
