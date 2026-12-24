@@ -15,10 +15,18 @@ Este diretório reúne as evidências visuais da **Parte 1** do **Net Automation
 
 ### Visualização em Sequência
 
-* **Estado inicial:** ![Estado inicial](01_estado_inicial.png)
-* **Validação de divergência:** ![Validação de divergência](02_validacao_divergencia.png)
-* **Aplicação e validação OK:** ![Aplicação e validação OK](03_aplicacao_validacao_ok.png)
-* **Conferência CLI:** ![Conferência CLI](04_cli_switch_vlan_brief.png)
+* **Estado inicial:** 
+
+![Estado inicial](01_estado_inicial.png)
+* **Validação de divergência:** 
+
+![Validação de divergência](02_validacao_divergencia.png)
+* **Aplicação e validação OK:** 
+
+![Aplicação e validação OK](03_aplicacao_validacao_ok.png)
+* **Conferência CLI:** 
+
+![Conferência CLI](04_cli_switch_vlan_brief.png)
 
 ---
 
