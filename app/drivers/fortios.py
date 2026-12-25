@@ -432,7 +432,7 @@ class FortiOsVpnDriver(FirewallVpnDriver):
                 json_body=rt_payload,
             )
             actions.append(
-                f"Rota estática (seq {seq_num}) {dst_mask} -> '{names['phase1']}'{gw_label} atualizada."
+                f"Rota estática (seq {seq_num}) {dst_mask} -> '{names['phase1']}' atualizada."
             )
 
         actions.append(self._ensure_vpn_zone(spec))

@@ -110,6 +110,16 @@ A validação do projeto foi dividida em dois núcleos complementares:
 5. **Visibilidade de logs de tráfego na WebUI do PA-VM:**
    * *Problema:* apesar de *Hit Count* incrementar e de *Log at Session Start/End* estarem ativos, a exibição em **Monitor → Logs → Traffic** permaneceu restrita/pendente de auditoria local.
    * *Solução:* registrar como pendência operacional conhecida e validar o plano de dados via SAs (`IKE UP`/`IPsec UP`), *ping* bidirecional e testes de autocura.
+6. **Rota estática no FortiOS apontando para interface de túnel IPsec (idempotência):**
+   * *Problema:* após aplicar a configuração e subir o túnel (`IKE UP`/`IPsec UP`), o *dry-run* subsequente continuava acusando *drift* persistente em `router.static.gateway` (esperando `169.255.1.2` e encontrando `172.17.1.99`). Via `show router static`, confirmou-se que o FortiOS não grava nem aplica o parâmetro `gateway` quando a rota aponta diretamente para uma interface de túnel IPsec (`device "VPN_FGT_PA_LAB"`), diferentemente do Palo Alto, onde o `next-hop` é mantido.
+   * *Solução:* remover o envio de `gateway` no payload da rota estática e a checagem de `router.static.gateway` em `FortiOsVpnDriver` (`app/drivers/fortios.py`), atualizando `tests/test_vpn_drivers.py` para garantir que o campo não seja enviado nem comparado. Com isso, o *dry-run* pós-execução voltou a retornar **IDEMPOTENTE (0 divergências)**.
+7. **Campos de IP da interface de túnel na WebUI (override vs. fallback `.env`):**
+   * *Problema:* `fgt_tunnel_ip` e `pa_tunnel_ip` existiam apenas como *fallback* via `.env` em `_build_tunnel_spec()`, sem exposição no formulário `/vpn`. Ao incluí-los no HTML com o atributo `required`, o navegador bloqueava o envio em branco para usar os valores padrão do `.env`.
+   * *Solução:* expor os campos em `_default_vpn_form()` e `_parse_vpn_form()` (`app/web.py`) e em `app/templates/vpn.html` sem `required`, mantendo `placeholder` indicativo de preenchimento opcional (quando vazios, o backend assume automaticamente os IPs do `.env`) e cobrindo o *override* em `tests/test_vpn_web.py`.
+8. **Tipagem estática (`Pylance`) nos testes e resolução do `.venv` no VS Code (Flatpak):**
+   * *Problema:* erros de `reportAttributeAccessIssue` e `reportTypedDictNotRequiredAccess` em `tests/test_vpn_web.py` ao usar `dict[str, object]` e `TypedDict(total=False)`, além de `reportMissingImports` para `flask` e `pytest` devido ao workspace aberto na pasta pai (`github`) e ao sandbox do VS Code em Flatpak não resolver automaticamente o symlink `.venv/bin/python`.
+   * *Solução:* padronizar `captured: dict[str, Any] = {}` nos testes (preservando os `assert` uniformes) e definir `python.defaultInterpreterPath` e `python.analysis.extraPaths` no `.vscode/settings.json` apontando para `.venv/lib/python3.14/site-packages`.
+
 
 ---
 
