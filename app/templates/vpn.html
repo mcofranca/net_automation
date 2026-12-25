@@ -267,6 +267,14 @@
             <label for="pa_protected_subnet">Sub-rede Protegida — Palo Alto (CIDR)</label>
             <input id="pa_protected_subnet" name="pa_protected_subnet" type="text" value="{{ form.pa_protected_subnet }}" placeholder="Ex.: 198.18.2.1/32" required>
           </div>
+          <div>
+            <label for="fgt_tunnel_ip">IP da Interface Túnel — FortiGate (CIDR)</label>
+            <input id="fgt_tunnel_ip" name="fgt_tunnel_ip" type="text" value="{{ form.fgt_tunnel_ip }}" placeholder="Ex.: 169.254.1.1/30">
+          </div>
+          <div>
+            <label for="pa_tunnel_ip">IP da Interface Túnel — Palo Alto (CIDR)</label>
+            <input id="pa_tunnel_ip" name="pa_tunnel_ip" type="text" value="{{ form.pa_tunnel_ip }}" placeholder="Ex.: 169.254.1.2/30">
+          </div> 
         </div>
 
         <div class="form-grid-3">

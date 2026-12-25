@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -40,6 +41,8 @@ class TunnelSpec:
     pa_local_id: str
     fgt_protected_subnet: str
     pa_protected_subnet: str
+    fgt_tunnel_ip: str = ""
+    pa_tunnel_ip: str = ""
     crypto: VpnCryptoProfile = field(default_factory=VpnCryptoProfile)
 
 
@@ -62,6 +65,38 @@ class DriftItem:
     field_name: str
     expected: str
     actual: str
+
+
+def parse_tunnel_interfaces(
+    spec: TunnelSpec,
+) -> tuple[ipaddress.IPv4Interface, ipaddress.IPv4Interface] | None:
+    """Converte os IPs de túnel (CIDR) do TunnelSpec, quando configurados.
+
+    Retorna None quando ambos estão vazios (modo unnumbered).
+    Lança ValueError se apenas um lado estiver definido ou se o formato for inválido.
+    """
+    fgt_raw = spec.fgt_tunnel_ip.strip()
+    pa_raw = spec.pa_tunnel_ip.strip()
+
+    if not fgt_raw and not pa_raw:
+        return None
+    if not fgt_raw or not pa_raw:
+        raise ValueError(
+            "Configure os endereços de túnel IPv4 (fgt_tunnel_ip e pa_tunnel_ip) "
+            "para ambos os lados ou deixe ambos vazios."
+        )
+    if "/" not in fgt_raw or "/" not in pa_raw:
+        raise ValueError(
+            "Os endereços de túnel IPv4 devem incluir prefixo CIDR (ex.: 169.255.1.1/30)."
+        )
+
+    try:
+        fgt_iface = ipaddress.IPv4Interface(fgt_raw)
+        pa_iface = ipaddress.IPv4Interface(pa_raw)
+    except (ipaddress.AddressValueError, ipaddress.NetmaskValueError, ValueError) as exc:
+        raise ValueError(f"Endereço de túnel IPv4 inválido: {exc}") from exc
+
+    return fgt_iface, pa_iface
 
 
 class FirewallVpnDriver(ABC):

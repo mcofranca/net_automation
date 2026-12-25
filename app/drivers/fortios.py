@@ -10,13 +10,13 @@ from typing import Any
 import requests
 import urllib3
 
-
 from app.drivers.vpn_base import (
     DriftItem,
     DriverError,
     FirewallVpnDriver,
     TunnelSpec,
     TunnelStatus,
+    parse_tunnel_interfaces,
 )
 from app.vpn_config import FortiGateSettings
 
@@ -244,6 +244,7 @@ class FortiOsVpnDriver(FirewallVpnDriver):
         proposal, dhgrp = self._map_crypto(spec)
         expected_src = _cidr_to_ip_mask(spec.fgt_protected_subnet)
         expected_dst = _cidr_to_ip_mask(spec.pa_protected_subnet)
+        tunnel_ifaces = parse_tunnel_interfaces(spec)
         drifts: list[DriftItem] = []
 
         def check(field: str, expected: str, actual: Any) -> None:
@@ -263,14 +264,35 @@ class FortiOsVpnDriver(FirewallVpnDriver):
         if p1 is None:
             check(f"phase1.{names['phase1']}", "presente", None)
         else:
+            actual_p1_prop = " ".join((p1.get("proposal") or "").lower().split())
             check("phase1.interface", self.wan_interface, p1.get("interface"))
             check("phase1.remote-gw", spec.pa_wan_ip, p1.get("remote-gw"))
             check("phase1.ike-version", str(spec.crypto.ike_version), p1.get("ike-version"))
             check("phase1.localid", spec.fgt_local_id, p1.get("localid"))
-            check("phase1.proposal", proposal, (p1.get("proposal") or "").lower())
+            check("phase1.proposal", proposal, actual_p1_prop)
             check("phase1.dhgrp", dhgrp, p1.get("dhgrp"))
             check("phase1.keylife", str(spec.crypto.phase1_lifetime), p1.get("keylife"))
             check("phase1.psksecret", "configurada", "configurada" if p1.get("psksecret") else None)
+
+        # 1.5. Endereçamento IP da interface virtual do túnel (ip /32 + remote-ip com máscara)
+        if tunnel_ifaces is not None:
+            fgt_iface, pa_iface = tunnel_ifaces
+            expected_tun_ip = f"{fgt_iface.ip} 255.255.255.255"
+            expected_remote_ip = f"{pa_iface.ip} {pa_iface.network.netmask}"
+            tun_if = self._get_single(f"/api/v2/cmdb/system/interface/{names['phase1']}")
+            if tun_if is None:
+                check(f"interface.{names['phase1']}", "presente", None)
+            else:
+                check(
+                    f"interface.{names['phase1']}.ip",
+                    expected_tun_ip,
+                    _normalize_ip_mask(tun_if.get("ip")),
+                )
+                check(
+                    f"interface.{names['phase1']}.remote-ip",
+                    expected_remote_ip,
+                    _normalize_ip_mask(tun_if.get("remote-ip")),
+                )
 
         # 2. Phase 2
         p2 = self._get_single(f"/api/v2/cmdb/vpn.ipsec/phase2-interface/{names['phase2']}")
@@ -278,8 +300,9 @@ class FortiOsVpnDriver(FirewallVpnDriver):
         if p2 is None:
             check(f"phase2.{names['phase2']}", "presente", None)
         else:
+            actual_p2_prop = " ".join((p2.get("proposal") or "").lower().split())
             check("phase2.phase1name", names["phase1"], p2.get("phase1name"))
-            check("phase2.proposal", proposal, (p2.get("proposal") or "").lower())
+            check("phase2.proposal", proposal, actual_p2_prop)
             check("phase2.pfs", expected_pfs, p2.get("pfs"))
             if spec.crypto.pfs_enabled:
                 check("phase2.dhgrp", dhgrp, p2.get("dhgrp"))
@@ -295,9 +318,8 @@ class FortiOsVpnDriver(FirewallVpnDriver):
             check("router.static.dst", expected_dst, _normalize_ip_mask(rt.get("dst")))
             check("router.static.device", names["phase1"], rt.get("device"))
             check("router.static.status", "enable", rt.get("status"))
-
+        
         drifts.extend(self._inspect_policy_drift(spec))
-
         return drifts
 
     def apply_vpn_config(self, spec: TunnelSpec) -> list[str]:
@@ -305,6 +327,7 @@ class FortiOsVpnDriver(FirewallVpnDriver):
         proposal, dhgrp = self._map_crypto(spec)
         src_mask = _cidr_to_ip_mask(spec.fgt_protected_subnet)
         dst_mask = _cidr_to_ip_mask(spec.pa_protected_subnet)
+        tunnel_ifaces = parse_tunnel_interfaces(spec)
         actions: list[str] = []
 
         # 1. Phase 1
@@ -339,6 +362,24 @@ class FortiOsVpnDriver(FirewallVpnDriver):
                 json_body=p1_payload,
             )
             actions.append(f"Phase1 '{names['phase1']}' atualizada.")
+
+        # 1.5. Interface virtual do túnel (criada automaticamente pela phase1-interface -> sempre PUT)
+        if tunnel_ifaces is not None:
+            fgt_iface, pa_iface = tunnel_ifaces
+            tun_ip_str = f"{fgt_iface.ip} 255.255.255.255"
+            remote_ip_str = f"{pa_iface.ip} {pa_iface.network.netmask}"
+            self._request_json(
+                "PUT",
+                f"/api/v2/cmdb/system/interface/{names['phase1']}",
+                json_body={
+                    "ip": tun_ip_str,
+                    "remote-ip": remote_ip_str,
+                },
+            )
+            actions.append(
+                f"Interface '{names['phase1']}' configurada com ip={tun_ip_str} "
+                f"e remote-ip={remote_ip_str}."
+            )
 
         # 2. Phase 2
         p2_payload: dict[str, Any] = {
@@ -378,10 +419,11 @@ class FortiOsVpnDriver(FirewallVpnDriver):
             "status": "enable",
             "comment": names["comment"],
         }
+
         rt_existing = self._find_static_route(spec)
         if rt_existing is None:
             self._request_json("POST", "/api/v2/cmdb/router/static", json_body=rt_payload)
-            actions.append(f"Rota estática {dst_mask} -> '{names['phase1']}' criada.")
+            actions.append(f"Rota estática {dst_mask} -> '{names['phase1']}'criada.")
         else:
             seq_num = rt_existing.get("seq-num")
             self._request_json(
@@ -389,11 +431,12 @@ class FortiOsVpnDriver(FirewallVpnDriver):
                 f"/api/v2/cmdb/router/static/{seq_num}",
                 json_body=rt_payload,
             )
-            actions.append(f"Rota estática (seq {seq_num}) {dst_mask} -> '{names['phase1']}' atualizada.")
+            actions.append(
+                f"Rota estática (seq {seq_num}) {dst_mask} -> '{names['phase1']}'{gw_label} atualizada."
+            )
 
         actions.append(self._ensure_vpn_zone(spec))
         actions.extend(self._ensure_firewall_policies(spec))
-
 
         return actions
 
@@ -401,24 +444,14 @@ class FortiOsVpnDriver(FirewallVpnDriver):
         self,
         method: str,
         path: str,
-        payload: dict | None = None,
-    ) -> dict | None:
-        resp = requests.request(
-            method,
-            f"{self.base_url}/api/v2/cmdb/{path}",
-            params={"vdom": self.vdom},
-            headers={"Authorization": f"Bearer {self.api_token}"},
-            json=payload,
-            verify=self.verify_ssl,
-            timeout=self.timeout,
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        return self._request_json(
+            method.upper(),
+            f"/api/v2/cmdb/{path}",
+            json_body=payload,
+            allow_404=(method.upper() == "GET"),
         )
-        if method.upper() == "GET" and resp.status_code == 404:
-            return None
-        if not resp.ok:
-            raise RuntimeError(
-                f"FortiOS API {method} {path} falhou ({resp.status_code}): {resp.text}"
-            )
-        return resp.json()
 
     def _ensure_vpn_zone(self, spec: TunnelSpec) -> str:
         tunnel_name = spec.name
@@ -465,14 +498,10 @@ class FortiOsVpnDriver(FirewallVpnDriver):
             self._fgt_cmdb("PUT", f"firewall/address/{name}", payload)
 
     def _ensure_firewall_policies(self, spec: TunnelSpec) -> list[str]:
-        # Ajuste estes 2 atributos se no seu TunnelSpec tiverem outro nome
-        local_cidr = spec.fgt_protected_subnet
-        remote_cidr = spec.pa_protected_subnet
-
         local_addr = f"vpn-{spec.name}-local"
         remote_addr = f"vpn-{spec.name}-remote"
-        self._ensure_address_object(local_addr, local_cidr)
-        self._ensure_address_object(remote_addr, remote_cidr)
+        self._ensure_address_object(local_addr, spec.fgt_protected_subnet)
+        self._ensure_address_object(remote_addr, spec.pa_protected_subnet)
 
         existing_data = self._fgt_cmdb("GET", "firewall/policy") or {}
         existing_by_name = {
@@ -667,8 +696,6 @@ class FortiOsVpnDriver(FirewallVpnDriver):
                     )
 
         return drifts
-
-
 
     def commit_if_needed(self) -> str:
         return "FortiGate aplica alterações diretamente em running-config (sem commit)."

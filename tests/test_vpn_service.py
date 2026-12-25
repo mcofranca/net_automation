@@ -1,10 +1,11 @@
-"""Testes unitários do orquestrador VPN (sem dependência das VMs reais)."""
+"""Testes unitários do orquestrador VPN e carregamento de configuração."""
 
 from __future__ import annotations
 
+import os
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from app.drivers.vpn_base import (
     DriftItem,
@@ -13,6 +14,7 @@ from app.drivers.vpn_base import (
     TunnelStatus,
     VpnCryptoProfile,
 )
+from app.vpn_config import load_vpn_settings
 from app.vpn_service import VpnOrchestrator, validate_spec
 
 
@@ -48,9 +50,140 @@ def _make_driver(vendor_name: str) -> MagicMock:
     return driver
 
 
+class TestLoadVpnSettings(unittest.TestCase):
+    def test_loads_tunnel_ips_into_tunnel_spec(self) -> None:
+        env = {
+            "FGT_HOST": "172.17.1.3",
+            "FGT_API_TOKEN": "fake-token",
+            "PA_HOST": "172.17.1.8",
+            "PA_USER": "admin",
+            "PA_PASS": "fake-pass",
+            "VPN_TUNNEL_NAME": "VPN_FGT_PA_LAB",
+            "VPN_PSK": "ChaveSuperForteDeLab2026!@#",
+            "VPN_FGT_WAN_IP": "172.17.1.3",
+            "VPN_PA_WAN_IP": "172.17.1.99",
+            "VPN_FGT_LOCAL_ID": "fgt-ipsec.lab",
+            "VPN_PA_LOCAL_ID": "pa-ipsec.lab",
+            "VPN_FGT_PROTECTED_SUBNET": "198.18.1.1/32",
+            "VPN_PA_PROTECTED_SUBNET": "198.18.2.1/32",
+            "FGT_TUNNEL_IP": "169.255.1.1/30",
+            "PA_TUNNEL_IP": "169.255.1.2/30",
+        }
+        with patch.dict(os.environ, env, clear=True), patch(
+            "app.vpn_config.load_dotenv"
+        ):
+            loaded = load_vpn_settings()
+
+        self.assertEqual(loaded.tunnel.fgt_tunnel_ip, "169.255.1.1/30")
+        self.assertEqual(loaded.tunnel.pa_tunnel_ip, "169.255.1.2/30")
+
+    def test_defaults_tunnel_ips_to_empty_when_omitted(self) -> None:
+        env = {
+            "FGT_HOST": "172.17.1.3",
+            "FGT_API_TOKEN": "fake-token",
+            "PA_HOST": "172.17.1.8",
+            "PA_USER": "admin",
+            "PA_PASS": "fake-pass",
+            "VPN_TUNNEL_NAME": "VPN_FGT_PA_LAB",
+            "VPN_PSK": "ChaveSuperForteDeLab2026!@#",
+            "VPN_FGT_WAN_IP": "172.17.1.3",
+            "VPN_PA_WAN_IP": "172.17.1.99",
+            "VPN_FGT_LOCAL_ID": "fgt-ipsec.lab",
+            "VPN_PA_LOCAL_ID": "pa-ipsec.lab",
+            "VPN_FGT_PROTECTED_SUBNET": "198.18.1.1/32",
+            "VPN_PA_PROTECTED_SUBNET": "198.18.2.1/32",
+        }
+        with patch.dict(os.environ, env, clear=True), patch(
+            "app.vpn_config.load_dotenv"
+        ):
+            loaded = load_vpn_settings()
+
+        self.assertEqual(loaded.tunnel.fgt_tunnel_ip, "")
+        self.assertEqual(loaded.tunnel.pa_tunnel_ip, "")
+
+
 class TestValidateSpec(unittest.TestCase):
     def test_valid_baseline_returns_no_warnings(self) -> None:
         self.assertEqual(validate_spec(_build_spec()), [])
+
+    def test_valid_rfc1918_and_rfc3927_tunnel_ips_return_no_warnings(self) -> None:
+        for fgt_ip, pa_ip in (
+            ("10.255.1.1/30", "10.255.1.2/30"),
+            ("169.254.1.1/30", "169.254.1.2/30"),
+        ):
+            self.assertEqual(
+                validate_spec(_build_spec(fgt_tunnel_ip=fgt_ip, pa_tunnel_ip=pa_ip)),
+                [],
+            )
+
+    def test_warns_on_non_rfc1918_rfc3927_tunnel_subnet(self) -> None:
+        warnings = validate_spec(
+            _build_spec(fgt_tunnel_ip="169.255.1.1/30", pa_tunnel_ip="169.255.1.2/30")
+        )
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("169.255.1.0/30", warnings[0])
+
+    def test_rejects_partial_tunnel_ip_configuration(self) -> None:
+        with self.assertRaises(ValueError):
+            validate_spec(_build_spec(fgt_tunnel_ip="169.255.1.1/30"))
+        with self.assertRaises(ValueError):
+            validate_spec(_build_spec(pa_tunnel_ip="169.255.1.2/30"))
+
+    def test_rejects_tunnel_ip_without_cidr(self) -> None:
+        with self.assertRaises(ValueError):
+            validate_spec(
+                _build_spec(fgt_tunnel_ip="169.255.1.1", pa_tunnel_ip="169.255.1.2")
+            )
+
+    def test_rejects_equal_tunnel_ips(self) -> None:
+        with self.assertRaises(ValueError):
+            validate_spec(
+                _build_spec(
+                    fgt_tunnel_ip="169.255.1.1/30", pa_tunnel_ip="169.255.1.1/30"
+                )
+            )
+
+    def test_rejects_tunnel_ips_in_different_subnets(self) -> None:
+        with self.assertRaises(ValueError):
+            validate_spec(
+                _build_spec(
+                    fgt_tunnel_ip="169.255.1.1/30", pa_tunnel_ip="169.255.2.2/30"
+                )
+            )
+
+    def test_rejects_network_or_broadcast_tunnel_ip(self) -> None:
+        with self.assertRaises(ValueError):
+            validate_spec(
+                _build_spec(
+                    fgt_tunnel_ip="169.255.1.0/30", pa_tunnel_ip="169.255.1.2/30"
+                )
+            )
+        with self.assertRaises(ValueError):
+            validate_spec(
+                _build_spec(
+                    fgt_tunnel_ip="169.255.1.1/30", pa_tunnel_ip="169.255.1.3/30"
+                )
+            )
+
+    def test_rejects_tunnel_subnet_overlapping_protected_subnet(self) -> None:
+        with self.assertRaises(ValueError):
+            validate_spec(
+                _build_spec(
+                    fgt_tunnel_ip="10.200.1.1/30", pa_tunnel_ip="10.200.1.2/30"
+                )
+            )
+
+    def test_rejects_tunnel_subnet_containing_wan_ip(self) -> None:
+        with self.assertRaises(ValueError):
+            validate_spec(
+                _build_spec(
+                    fgt_tunnel_ip="198.51.100.2/30", pa_tunnel_ip="198.51.100.1/30"
+                )
+            )
+
+    def test_rejects_wan_ip_with_prefix_mask(self) -> None:
+        with self.assertRaises(ValueError):
+            validate_spec(_build_spec(fgt_wan_ip="198.51.100.1/24"))
 
     def test_rejects_overlapping_subnets(self) -> None:
         spec = _build_spec(

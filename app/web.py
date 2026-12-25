@@ -112,6 +112,8 @@ def _default_vpn_form(vpn_env: VpnEnvironment | None) -> dict[str, Any]:
             "pa_local_id": "",
             "fgt_protected_subnet": "",
             "pa_protected_subnet": "",
+            "fgt_tunnel_ip": "",
+            "pa_tunnel_ip": "",           
             "ike_version": "2",
             "encryption": "aes256",
             "integrity": "sha256",
@@ -131,6 +133,8 @@ def _default_vpn_form(vpn_env: VpnEnvironment | None) -> dict[str, Any]:
         "pa_local_id": t.pa_local_id,
         "fgt_protected_subnet": t.fgt_protected_subnet,
         "pa_protected_subnet": t.pa_protected_subnet,
+        "fgt_tunnel_ip": t.fgt_tunnel_ip,
+        "pa_tunnel_ip": t.pa_tunnel_ip,
         "ike_version": str(c.ike_version),
         "encryption": c.encryption.lower(),
         "integrity": c.integrity.lower(),
@@ -152,6 +156,8 @@ def _parse_vpn_form() -> tuple[dict[str, Any], str]:
         "pa_local_id": request.form.get("pa_local_id", "").strip(),
         "fgt_protected_subnet": request.form.get("fgt_protected_subnet", "").strip(),
         "pa_protected_subnet": request.form.get("pa_protected_subnet", "").strip(),
+        "fgt_tunnel_ip": request.form.get("fgt_tunnel_ip", "").strip(),
+        "pa_tunnel_ip": request.form.get("pa_tunnel_ip", "").strip(),
         "ike_version": request.form.get("ike_version", "2").strip(),
         "encryption": request.form.get("encryption", "aes256").strip().lower(),
         "integrity": request.form.get("integrity", "sha256").strip().lower(),
@@ -175,6 +181,8 @@ def _build_tunnel_spec(
     form_values: dict[str, Any],
     raw_psk: str,
     fallback_psk: str,
+    fallback_fgt_tunnel_ip: str = "",
+    fallback_pa_tunnel_ip: str = "",
 ) -> TunnelSpec:
     crypto = VpnCryptoProfile(
         ike_version=_parse_form_int(form_values["ike_version"], "IKE Version"),
@@ -198,8 +206,11 @@ def _build_tunnel_spec(
         pa_local_id=form_values["pa_local_id"],
         fgt_protected_subnet=form_values["fgt_protected_subnet"],
         pa_protected_subnet=form_values["pa_protected_subnet"],
+        fgt_tunnel_ip=form_values.get("fgt_tunnel_ip") or fallback_fgt_tunnel_ip,
+        pa_tunnel_ip=form_values.get("pa_tunnel_ip") or fallback_pa_tunnel_ip,
         crypto=crypto,
     )
+
 
 
 def _build_vpn_drivers(
@@ -326,7 +337,14 @@ def vpn_dashboard() -> str:
         form_values, raw_psk = _parse_vpn_form()
 
         try:
-            spec = _build_tunnel_spec(form_values, raw_psk, vpn_env.tunnel.psk)
+            spec = _build_tunnel_spec(
+                form_values,
+                raw_psk,
+                vpn_env.tunnel.psk,
+                fallback_fgt_tunnel_ip=vpn_env.tunnel.fgt_tunnel_ip,
+                fallback_pa_tunnel_ip=vpn_env.tunnel.pa_tunnel_ip,
+            )
+
             fgt_driver, pa_driver = _build_vpn_drivers(vpn_env)
 
             if action == "status":

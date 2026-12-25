@@ -1,4 +1,4 @@
-"""Driver PAN-OS 11.0 (XML API) para orquestração de VPN IPsec route-based."""
+"""Driver PAN-OS (XML API) para orquestração de VPN IPsec route-based."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from app.drivers.vpn_base import (
     FirewallVpnDriver,
     TunnelSpec,
     TunnelStatus,
+    parse_tunnel_interfaces,
 )
 from app.vpn_config import PaloAltoSettings
 
@@ -230,9 +231,9 @@ class PanOsVpnDriver(FirewallVpnDriver):
 
         status = root.attrib.get("status")
         code = root.attrib.get("code")
+        if allow_missing and code == "7":
+            return None
         if status == "success":
-            if allow_missing and code == "7":
-                return None
             return root
 
         msg = _extract_msg(root)
@@ -270,6 +271,13 @@ class PanOsVpnDriver(FirewallVpnDriver):
                 "xpath": xpath,
                 "element": _to_xml(element),
             }
+        )
+
+    def _security_rule_xpath(self, rule_name: str) -> str:
+        return (
+            f"{self._dev_xpath}"
+            f"/vsys/entry[@name={_xpath_literal(self.vsys)}]"
+            f"/rulebase/security/rules/entry[@name={_xpath_literal(rule_name)}]"
         )
 
     def _xpaths(self, spec: TunnelSpec) -> dict[str, str]:
@@ -324,10 +332,11 @@ class PanOsVpnDriver(FirewallVpnDriver):
         enc, integrity, ike_dh, ipsec_dh = self._map_crypto(spec)
         names = self._obj_names(spec)
         xp = self._xpaths(spec)
+        tunnel_ifaces = parse_tunnel_interfaces(spec)
         drifts: list[DriftItem] = []
 
         def check(field: str, expected: str, actual: str | None) -> None:
-            actual_str = actual if actual is not None and actual != "" else "<ausente>"
+            actual_str = actual.strip() if actual is not None and actual.strip() != "" else "<ausente>"
             if actual_str != expected:
                 drifts.append(
                     DriftItem(
@@ -343,9 +352,9 @@ class PanOsVpnDriver(FirewallVpnDriver):
         if ike_node is None:
             check(f"ike_crypto_profile.{names['ike_profile']}", "presente", None)
         else:
-            check("ike_crypto.encryption", enc, ",".join(e.text for e in ike_node.findall("./encryption/member") if e.text))
-            check("ike_crypto.hash", integrity, ",".join(e.text for e in ike_node.findall("./hash/member") if e.text))
-            check("ike_crypto.dh_group", ike_dh, ",".join(e.text for e in ike_node.findall("./dh-group/member") if e.text))
+            check("ike_crypto.encryption", enc, ",".join(e.text.strip() for e in ike_node.findall("./encryption/member") if e.text))
+            check("ike_crypto.hash", integrity, ",".join(e.text.strip() for e in ike_node.findall("./hash/member") if e.text))
+            check("ike_crypto.dh_group", ike_dh, ",".join(e.text.strip() for e in ike_node.findall("./dh-group/member") if e.text))
             check("ike_crypto.lifetime", str(spec.crypto.phase1_lifetime), ike_node.findtext("./lifetime/seconds"))
 
         # 2. IPsec Crypto Profile
@@ -353,14 +362,26 @@ class PanOsVpnDriver(FirewallVpnDriver):
         if ipsec_node is None:
             check(f"ipsec_crypto_profile.{names['ipsec_profile']}", "presente", None)
         else:
-            check("ipsec_crypto.encryption", enc, ",".join(e.text for e in ipsec_node.findall("./esp/encryption/member") if e.text))
-            check("ipsec_crypto.authentication", integrity, ",".join(e.text for e in ipsec_node.findall("./esp/authentication/member") if e.text))
+            check("ipsec_crypto.encryption", enc, ",".join(e.text.strip() for e in ipsec_node.findall("./esp/encryption/member") if e.text))
+            check("ipsec_crypto.authentication", integrity, ",".join(e.text.strip() for e in ipsec_node.findall("./esp/authentication/member") if e.text))
             check("ipsec_crypto.dh_group", ipsec_dh, ipsec_node.findtext("./dh-group"))
             check("ipsec_crypto.lifetime", str(spec.crypto.phase2_lifetime), ipsec_node.findtext("./lifetime/seconds"))
 
-        # 3. Interface de túnel + membros VR e Zone
+        # 3. Interface de túnel + IP (quando configurado) + membros VR e Zone
         tun_unit = self._show_node(xp["tunnel_unit"])
         check(f"interface.{self.tunnel_interface}", "presente", "presente" if tun_unit is not None else None)
+        if tun_unit is not None and tunnel_ifaces is not None:
+            _, pa_iface = tunnel_ifaces
+            actual_ips = [
+                e.attrib.get("name", "").strip()
+                for e in tun_unit.findall("./ip/entry")
+                if e.attrib.get("name", "").strip()
+            ]
+            check(
+                f"interface.{self.tunnel_interface}.ip",
+                str(pa_iface),
+                ",".join(actual_ips) if actual_ips else None,
+            )
 
         vr_if = self._show_node(xp["vr_interfaces"])
         vr_members = {e.text.strip() for e in vr_if.findall("./member") if e.text} if vr_if is not None else set()
@@ -400,13 +421,16 @@ class PanOsVpnDriver(FirewallVpnDriver):
                 check("ipsec_tunnel.proxy_id.local", spec.pa_protected_subnet, pid_node.findtext("./local"))
                 check("ipsec_tunnel.proxy_id.remote", spec.fgt_protected_subnet, pid_node.findtext("./remote"))
 
-        # 6. Static Route
+        # 6. Static Route (+ next-hop quando IP de túnel estiver configurado)
         rt_node = self._show_node(xp["static_route"])
         if rt_node is None:
             check(f"static_route.{names['route']}", "presente", None)
         else:
             check("static_route.destination", spec.fgt_protected_subnet, rt_node.findtext("./destination"))
             check("static_route.interface", self.tunnel_interface, rt_node.findtext("./interface"))
+            if tunnel_ifaces is not None:
+                fgt_iface, _ = tunnel_ifaces
+                check("static_route.nexthop", str(fgt_iface.ip), rt_node.findtext("./nexthop/ip-address"))
 
         drifts.extend(self._inspect_security_policy_drift(spec))
 
@@ -416,6 +440,7 @@ class PanOsVpnDriver(FirewallVpnDriver):
         enc, integrity, ike_dh, ipsec_dh = self._map_crypto(spec)
         names = self._obj_names(spec)
         xp = self._xpaths(spec)
+        tunnel_ifaces = parse_tunnel_interfaces(spec)
         actions: list[str] = []
 
         self._dirty = True
@@ -439,11 +464,17 @@ class PanOsVpnDriver(FirewallVpnDriver):
         self._edit_xpath(xp["ipsec_profile"], ipsec_el)
         actions.append(f"IPsec crypto profile '{names['ipsec_profile']}' aplicado (candidate).")
 
-        # 3. Tunnel interface (unnumbered)
+        # 3. Tunnel interface (com IPv4/CIDR quando configurado, ou unnumbered)
         tun_unit_el = ET.Element("entry", {"name": self.tunnel_interface})
+        ip_label = ""
+        if tunnel_ifaces is not None:
+            _, pa_iface = tunnel_ifaces
+            ip_el = ET.SubElement(tun_unit_el, "ip")
+            ET.SubElement(ip_el, "entry", {"name": str(pa_iface)})
+            ip_label = f" com IP {pa_iface}"
         ET.SubElement(tun_unit_el, "comment").text = f"net_automation:{spec.name}"
         self._edit_xpath(xp["tunnel_unit"], tun_unit_el)
-        actions.append(f"Interface '{self.tunnel_interface}' garantida (candidate).")
+        actions.append(f"Interface '{self.tunnel_interface}' garantida{ip_label} (candidate).")
 
         # 4. Vincula tunnel.1 ao virtual router e à zona (ação aditiva 'set')
         vr_member = ET.Element("member")
@@ -492,18 +523,25 @@ class PanOsVpnDriver(FirewallVpnDriver):
         self._edit_xpath(xp["ipsec_tunnel"], ipsec_tun_el)
         actions.append(f"IPsec tunnel '{spec.name}' aplicado (candidate).")
 
-        # 7. Rota estática para a sub-rede protegida do FortiGate
+        # 7. Rota estática para a sub-rede protegida do FortiGate (+ next-hop quando configurado)
         rt_el = ET.Element("entry", {"name": names["route"]})
         ET.SubElement(rt_el, "destination").text = spec.fgt_protected_subnet
         ET.SubElement(rt_el, "interface").text = self.tunnel_interface
+        nh_label = ""
+        if tunnel_ifaces is not None:
+            fgt_iface, _ = tunnel_ifaces
+            nh_el = ET.SubElement(rt_el, "nexthop")
+            ET.SubElement(nh_el, "ip-address").text = str(fgt_iface.ip)
+            nh_label = f" (next-hop {fgt_iface.ip})"
         ET.SubElement(rt_el, "metric").text = "10"
         self._edit_xpath(xp["static_route"], rt_el)
-        actions.append(f"Rota estática '{names['route']}' -> {spec.fgt_protected_subnet} aplicada (candidate).")
+        actions.append(
+            f"Rota estática '{names['route']}' -> {spec.fgt_protected_subnet}{nh_label} aplicada (candidate)."
+        )
 
         actions.extend(self._ensure_security_policies(spec))
 
         return actions
-
 
     def _ensure_security_policies(self, spec: TunnelSpec) -> list[str]:
         rules = [
@@ -525,11 +563,7 @@ class PanOsVpnDriver(FirewallVpnDriver):
 
         results: list[str] = []
         for rule_name, from_zone, to_zone, src_cidr, dst_cidr in rules:
-            xpath = (
-                f"/config/devices/entry[@name='{self.device_name}']"
-                f"/vsys/entry[@name='{self.vsys}']"
-                f"/rulebase/security/rules/entry[@name='{rule_name}']"
-            )
+            xpath = self._security_rule_xpath(rule_name)
             rule_el = ET.Element("entry", {"name": rule_name})
             ET.SubElement(ET.SubElement(rule_el, "from"), "member").text = from_zone
             ET.SubElement(ET.SubElement(rule_el, "to"), "member").text = to_zone
@@ -550,47 +584,7 @@ class PanOsVpnDriver(FirewallVpnDriver):
         return results
 
     def _get_security_rule(self, rule_name: str) -> ET.Element | None:
-        if not self._api_key:
-            key_resp = self._session.get(
-                self.base_url,
-                params={
-                    "type": "keygen",
-                    "user": self.username,
-                    "password": self.password,
-                },
-                verify=self.verify_ssl,
-                timeout=self.timeout,
-            )
-            key_resp.raise_for_status()
-            key_root = ET.fromstring(key_resp.text)
-            if key_root.attrib.get("status") != "success":
-                raise RuntimeError(f"PAN-OS keygen falhou: {key_resp.text}")
-            self._api_key = key_root.findtext("./result/key")
-
-        xpath = (
-            f"/config/devices/entry[@name='{self.device_name}']"
-            f"/vsys/entry[@name='{self.vsys}']"
-            f"/rulebase/security/rules/entry[@name='{rule_name}']"
-        )
-        resp = self._session.get(
-            self.base_url,
-            params={
-                "type": "config",
-                "action": "get",
-                "key": self._api_key,
-                "xpath": xpath,
-            },
-            verify=self.verify_ssl,
-            timeout=self.timeout,
-        )
-        resp.raise_for_status()
-        root = ET.fromstring(resp.text)
-        if root.attrib.get("status") != "success":
-            if root.attrib.get("code") == "7":  # objeto ausente no PAN-OS
-                return None
-            raise RuntimeError(f"PAN-OS get falhou para '{rule_name}': {resp.text}")
-
-        return root.find(f"./result/entry[@name='{rule_name}']")
+        return self._show_node(self._security_rule_xpath(rule_name))
 
     def _inspect_security_policy_drift(self, spec: TunnelSpec) -> list[DriftItem]:
         expected_rules = [
@@ -616,7 +610,7 @@ class PanOsVpnDriver(FirewallVpnDriver):
             if entry is None:
                 drifts.append(
                     DriftItem(
-                        vendor="paloalto",
+                        vendor=self.vendor_name,
                         field_name=f"security_policy.{rule_name}",
                         expected="presente",
                         actual="<ausente>",
@@ -639,7 +633,7 @@ class PanOsVpnDriver(FirewallVpnDriver):
                     actual_str = ",".join(v for v in actual_vals if v) or "<ausente>"
                     drifts.append(
                         DriftItem(
-                            vendor="paloalto",
+                            vendor=self.vendor_name,
                             field_name=f"security_policy.{rule_name}.{field}",
                             expected=expected_val,
                             actual=actual_str,
@@ -655,7 +649,7 @@ class PanOsVpnDriver(FirewallVpnDriver):
                 if actual_val != expected_val:
                     drifts.append(
                         DriftItem(
-                            vendor="paloalto",
+                            vendor=self.vendor_name,
                             field_name=f"security_policy.{rule_name}.{tag}",
                             expected=expected_val,
                             actual=actual_val or "<ausente>",
@@ -664,8 +658,6 @@ class PanOsVpnDriver(FirewallVpnDriver):
 
         return drifts
 
-
-    
     def commit_if_needed(self) -> str:
         if not self._dirty:
             return "Sem alterações pendentes no Palo Alto."
