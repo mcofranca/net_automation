@@ -67,7 +67,7 @@ def _parse_int(raw: str, var_name: str) -> int:
 
 
 def load_vpn_settings(env_path: Path | None = None) -> VpnEnvironment:
-    """Carrega credenciais e TunnelSpec a partir do ficheiro .env local."""
+    """Carrega credenciais e TunnelSpec a partir do arquivo .env local."""
     load_dotenv(dotenv_path=env_path, override=False)
 
     fortigate = FortiGateSettings(
@@ -110,6 +110,8 @@ def load_vpn_settings(env_path: Path | None = None) -> VpnEnvironment:
         pa_local_id=_require_env("VPN_PA_LOCAL_ID"),
         fgt_protected_subnet=_require_env("VPN_FGT_PROTECTED_SUBNET"),
         pa_protected_subnet=_require_env("VPN_PA_PROTECTED_SUBNET"),
+        fgt_tunnel_ip=os.getenv("FGT_TUNNEL_IP", "").strip(),
+        pa_tunnel_ip=os.getenv("PA_TUNNEL_IP", "").strip(),
         crypto=crypto,
     )
 

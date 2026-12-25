@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from typing import Any
+
 import pytest
 
 import app.web as web_module
@@ -43,6 +45,8 @@ def _make_vpn_env() -> VpnEnvironment:
             pa_local_id="pa-ipsec.lab",
             fgt_protected_subnet="198.18.1.1/32",
             pa_protected_subnet="198.18.2.1/32",
+            fgt_tunnel_ip="169.255.1.1/30",
+            pa_tunnel_ip="169.255.1.2/30",
             crypto=VpnCryptoProfile(
                 ike_version=2,
                 encryption="aes256",
@@ -66,6 +70,8 @@ def _make_form_data(**overrides: str) -> dict[str, str]:
         "pa_local_id": "pa-ipsec.lab",
         "fgt_protected_subnet": "198.18.1.1/32",
         "pa_protected_subnet": "198.18.2.1/32",
+        "fgt_tunnel_ip": "169.254.1.1/30",
+        "pa_tunnel_ip": "169.254.1.2/30",
         "ike_version": "2",
         "encryption": "aes256",
         "integrity": "sha256",
@@ -160,7 +166,8 @@ class TestVpnWebRoutes:
     def test_post_dry_run_keeps_env_psk_and_renders_idempotent(
         self, client, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        captured: dict[str, object] = {}
+        captured: dict[str, Any] = {}
+
 
         class _FakeOrchestrator:
             def __init__(self, fgt, pa, backup_dir: Path) -> None:
@@ -174,7 +181,7 @@ class TestVpnWebRoutes:
                     tunnel_name=spec.name,
                     dry_run=dry_run,
                     drift_before=[],
-                    warnings=["Cifra legada 'des' detetada"],
+                    warnings=["Cifra legada 'des' detectada"],
                 )
 
         monkeypatch.setattr(
@@ -198,7 +205,7 @@ class TestVpnWebRoutes:
         self, client, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         custom_psk = "OutraPskMuitoSeguraParaTeste123!"
-        captured: dict[str, object] = {}
+        captured: dict[str, Any] = {}
 
         class _FakeOrchestrator:
             def __init__(self, fgt, pa, backup_dir: Path) -> None:
@@ -212,8 +219,8 @@ class TestVpnWebRoutes:
                     tunnel_name=spec.name,
                     dry_run=dry_run,
                     backups={
-                        "fortigate": r"backups\fortigate_pre_change_test.conf",
-                        "paloalto": r"backups\paloalto_pre_change_test.xml",
+                        "fortigate": r"backups/fortigate_pre_change_test.conf",
+                        "paloalto": r"backups/paloalto_pre_change_test.xml",
                     },
                     actions={
                         "paloalto": ["Policy aplicada."],
@@ -245,15 +252,21 @@ class TestVpnWebRoutes:
         )
         monkeypatch.setattr(web_module, "VpnOrchestrator", _FakeOrchestrator)
 
-        data = _make_form_data(action="apply", psk=custom_psk)
+        data = _make_form_data(
+            action="apply", 
+            psk=custom_psk,
+            fgt_tunnel_ip="169.254.1.1/30",
+            pa_tunnel_ip="169.254.1.2/30"
+        )
         data.pop("create_backup")
         resp = client.post("/vpn", data=data)
         html = resp.get_data(as_text=True)
-
         assert resp.status_code == 200
         assert captured["dry_run"] is False
         assert captured["skip_backup"] is True
         assert captured["spec"].psk == custom_psk
+        assert captured["spec"].fgt_tunnel_ip == "169.254.1.1/30"
+        assert captured["spec"].pa_tunnel_ip == "169.254.1.2/30"       
         assert custom_psk not in html
         assert 'href="/backups/fortigate_pre_change_test.conf"' in html
         assert 'href="/backups/paloalto_pre_change_test.xml"' in html

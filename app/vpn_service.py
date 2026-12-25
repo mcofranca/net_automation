@@ -13,11 +13,18 @@ from app.drivers.vpn_base import (
     FirewallVpnDriver,
     TunnelSpec,
     TunnelStatus,
+    parse_tunnel_interfaces,
 )
 
 _TUNNEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$")
 _MIN_PSK_LENGTH = 24
 _SUPPORTED_DH_GROUPS = {2, 5, 14, 15, 16, 19, 20, 21}
+_RECOMMENDED_TUNNEL_NETWORKS = (
+    ipaddress.IPv4Network("10.0.0.0/8"),
+    ipaddress.IPv4Network("172.16.0.0/12"),
+    ipaddress.IPv4Network("192.168.0.0/16"),
+    ipaddress.IPv4Network("169.254.0.0/16"),
+)
 
 
 @dataclass
@@ -54,9 +61,9 @@ def validate_spec(spec: TunnelSpec) -> list[str]:
         )
 
     try:
-        fgt_wan = ipaddress.IPv4Address(spec.fgt_wan_ip)
-        pa_wan = ipaddress.IPv4Address(spec.pa_wan_ip)
-    except ipaddress.AddressValueError as exc:
+        fgt_wan = ipaddress.IPv4Address(spec.fgt_wan_ip.strip())
+        pa_wan = ipaddress.IPv4Address(spec.pa_wan_ip.strip())
+    except (ipaddress.AddressValueError, ValueError) as exc:
         raise ValueError(f"Endereço WAN IPv4 inválido: {exc}") from exc
 
     if fgt_wan == pa_wan:
@@ -66,12 +73,55 @@ def validate_spec(spec: TunnelSpec) -> list[str]:
         fgt_net = ipaddress.IPv4Network(spec.fgt_protected_subnet, strict=True)
         pa_net = ipaddress.IPv4Network(spec.pa_protected_subnet, strict=True)
     except (ipaddress.AddressValueError, ipaddress.NetmaskValueError, ValueError) as exc:
-        raise ValueError(f"Sub-rede protegida IPv4 inválida (use CIDR sem bits de host): {exc}") from exc
+        raise ValueError(
+            f"Sub-rede protegida IPv4 inválida (use CIDR sem bits de host): {exc}"
+        ) from exc
 
     if fgt_net.overlaps(pa_net):
         raise ValueError(
             f"Sobreposição entre sub-redes protegidas: {fgt_net} e {pa_net}."
         )
+
+    tunnel_ifaces = parse_tunnel_interfaces(spec)
+    if tunnel_ifaces is not None:
+        fgt_tun, pa_tun = tunnel_ifaces
+
+        if fgt_tun.network != pa_tun.network:
+            raise ValueError(
+                f"Os IPs de túnel devem pertencer à mesma sub-rede: "
+                f"{fgt_tun.network} vs. {pa_tun.network}."
+            )
+        if fgt_tun.ip == pa_tun.ip:
+            raise ValueError(
+                "Os endereços IP das interfaces de túnel de FortiGate e Palo Alto "
+                "não podem ser iguais."
+            )
+        if fgt_tun.network.prefixlen < 31:
+            for label, iface in (("FortiGate", fgt_tun), ("Palo Alto", pa_tun)):
+                if iface.ip in (
+                    iface.network.network_address,
+                    iface.network.broadcast_address,
+                ):
+                    raise ValueError(
+                        f"IP de túnel inválido para {label} ({iface}): "
+                        "não utilize endereço de rede ou broadcast."
+                    )
+        if fgt_tun.network.overlaps(fgt_net) or fgt_tun.network.overlaps(pa_net):
+            raise ValueError(
+                f"A sub-rede do túnel ({fgt_tun.network}) sobrepõe uma sub-rede protegida."
+            )
+        if fgt_wan in fgt_tun.network or pa_wan in fgt_tun.network:
+            raise ValueError(
+                f"A sub-rede do túnel ({fgt_tun.network}) sobrepõe um endereço WAN."
+            )
+        if not any(
+            fgt_tun.network.subnet_of(net) for net in _RECOMMENDED_TUNNEL_NETWORKS
+        ):
+            warnings.append(
+                f"Sub-rede de túnel '{fgt_tun.network}' fora das faixas RFC 1918 e "
+                "RFC 3927 (169.254.0.0/16): utilizar apenas quando exigido pelo "
+                "cenário de laboratório."
+            )
 
     if not spec.fgt_local_id.strip() or not spec.pa_local_id.strip():
         raise ValueError("Identificadores IKE (local_id) de ambos os lados são obrigatórios.")
@@ -96,7 +146,7 @@ def validate_spec(spec: TunnelSpec) -> list[str]:
         )
     if crypto.encryption.lower() in {"des", "3des"}:
         warnings.append(
-            f"Cifra legada '{crypto.encryption}' detetada: "
+            f"Cifra legada '{crypto.encryption}' detectada: "
             "restringir exclusivamente a rede interna isolada."
         )
 
